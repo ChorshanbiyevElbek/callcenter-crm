@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: call_center_crm
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  asterisk:
+    image: asterisk:latest
+    ports:
+      - "5038:5038"
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10100:10000-10100/udp"
+    volumes:
+      - asterisk_config:/etc/asterisk
+      - asterisk_spool:/var/spool/asterisk
+    environment:
+      - ASTERISK_AMI_ENABLED=yes
+      - ASTERISK_AMI_BINDADDR=0.0.0.0
+      - ASTERISK_AMI_BINDPORT=5038
+      - ASTERISK_AMI_USERNAME=admin
+      - ASTERISK_AMI_PASSWORD=admin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      CORS_ORIGIN: http://localhost:3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: call_center_crm
+      DB_LOGGING: "false"
+      JWT_SECRET: your-secret-key-change-in-production
+      ASTERISK_HOST: asterisk
+      ASTERISK_PORT: 5038
+      ASTERISK_USERNAME: admin
+      ASTERISK_PASSWORD: admin
+      RECORDINGS_PATH: /var/spool/asterisk/monitor
+    depends_on:
+      postgres:
+        condition: service_healthy
+      asterisk:
+        condition: service_started
+    volumes:
+      - ./src:/app/src
+      - asterisk_spool:/var/spool/asterisk
+
+volumes:
+  postgres_data:
+  asterisk_config:
+  asterisk_spool:
+
+networks:
+  default:
+    name: call_crm_network
